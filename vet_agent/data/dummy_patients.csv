@@ -1,0 +1,5 @@
+PatientID,OwnerName,OwnerPhone,Age,Breed,Species,ALP,ALT,GGT,BUN,WBC
+P001,John Doe,555-0101,12,Miniature Schnauzer,Dog,650,120,25,20,12.5
+P002,Jane Smith,555-0202,3,Golden Retriever,Dog,80,45,5,15,8.2
+P003,Bob Johnson,555-0303,8,Domestic Shorthair,Cat,45,150,2,35,15.1
+P004,Alice Brown,555-0404,14,Toy Poodle,Dog,400,200,30,45,18.0
