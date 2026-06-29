@@ -7,7 +7,8 @@ from agent.nodes import (
     primary_predictor_node,
     guideline_validator_node,
     cross_checker_node,
-    report_generator_node
+    report_generator_node,
+    translator_node
 )
 
 def route_after_screening(state: AgentState) -> str:
@@ -22,6 +23,7 @@ def create_workflow():
     workflow.add_node("extract_data", data_extractor_node)
     workflow.add_node("screen_anomaly", anomaly_screener_node)
     workflow.add_node("predict_disease", primary_predictor_node)
+    workflow.add_node("translate_insights", translator_node)
     workflow.add_node("validate_guidelines", guideline_validator_node)
     workflow.add_node("cross_check", cross_checker_node)
     workflow.add_node("generate_report", report_generator_node)
@@ -41,7 +43,8 @@ def create_workflow():
     )
 
     # Connect rest of graph
-    workflow.add_edge("predict_disease", "validate_guidelines")
+    workflow.add_edge("predict_disease", "translate_insights")
+    workflow.add_edge("translate_insights", "validate_guidelines")
     workflow.add_edge("validate_guidelines", "cross_check")
     workflow.add_edge("cross_check", "generate_report")
     workflow.add_edge("generate_report", END)

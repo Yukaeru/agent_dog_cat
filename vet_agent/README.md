@@ -25,6 +25,25 @@ This project was built for the **Kaggle AI Agents: Intensive Vibe Coding Capston
    ```bash
    streamlit run app.py
    ```
+   
+4. Appendix (if necessary)
+
+If you want to work this project through deploy, you could do this.
+
+```shell
+# 1. ログイン（ブラウザが開いて認証を求められます）
+~/google-cloud-sdk/bin/gcloud auth login
+
+# 2. プロジェクトの設定
+~/google-cloud-sdk/bin/gcloud config set project Fuga
+
+
+~/google-cloud-sdk/bin/gcloud run deploy vet-assistant-app \
+--source . \
+--region asia-northeast1 \
+--allow-unauthenticated \
+--set-env-vars GOOGLE_API_KEY="[YOUR_API_KEY]",GEMINI_MODEL="gemini-3.5-flash",GEMINI_FALLBACK_MODEL="gemini-3.1-flash-lite"
+```
 
 ## 🛠 Troubleshooting & Learnings During Development
 During the building and deployment of this agent to Google Cloud Run, we encountered several valuable learning moments:

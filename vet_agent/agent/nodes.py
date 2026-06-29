@@ -1,3 +1,4 @@
+import time
 from typing import Dict, TypedDict, Literal
 import pandas as pd
 import os
@@ -18,6 +19,67 @@ class AgentState(TypedDict):
     human_approved: bool
 
 # Nodes Implementation
+
+
+def _safe_gemini_invoke(prompt: str, api_key: str) -> str:
+    """
+    Gemini primary inference with retry + fallback.
+    Handles:
+    - 503 UNAVAILABLE / high demand: retry then fallback
+    - 429 RESOURCE_EXHAUSTED / quota: fallback immediately
+    - 404 NOT_FOUND: fallback immediately
+    """
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model_candidates = []
+    for name in [
+        os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash"),
+        os.getenv("GEMINI_FALLBACK_MODEL_2", "gemini-3.5-flash"),
+    ]:
+        if name and name not in model_candidates:
+            model_candidates.append(name)
+
+    last_error = None
+
+    for model_name in model_candidates:
+        for attempt in range(3):
+            try:
+                llm = ChatGoogleGenerativeAI(
+                    model=model_name,
+                    google_api_key=api_key,
+                    temperature=0.2,
+                )
+                response = llm.invoke(prompt)
+                return response.content
+
+            except Exception as e:
+                last_error = e
+                msg = str(e)
+
+                # 429: quota/rate limit. Do not keep burning retries on the same model.
+                # Move to the next model candidate.
+                if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+                    break
+
+                # 404: model name unavailable. Move to the next model candidate.
+                if "404" in msg or "NOT_FOUND" in msg:
+                    break
+
+                # 503: temporary high demand. Retry a little, then fallback.
+                if "503" in msg or "UNAVAILABLE" in msg or "high demand" in msg:
+                    time.sleep(min(2 ** attempt, 8))
+                    continue
+
+                return f"LLM Error: {e}"
+
+    return (
+        "[LLM unavailable: Gemini quota/rate limit or temporary service issue. "
+        "Showing guideline and statistical checks as fallback.] "
+        f"Last error: {last_error}"
+    )
+
+
 def data_extractor_node(state: AgentState) -> Dict:
     print("[Agent] Data Extractor: Parsing CSV and masking PII...")
     df = pd.read_csv(state["csv_file_path"])
@@ -93,19 +155,48 @@ def primary_predictor_node(state: AgentState) -> Dict:
         return {"primary_insights": insight_text}
         
     try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        llm = ChatGoogleGenerativeAI(model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"), google_api_key=api_key)
-        
         prompt = f"""
         You are an expert veterinary AI. Based on the following blood test anomalies and patient information,
-        infer the possible diseases and explain your reasoning concisely in Japanese.
+        infer the possible diseases and explain your reasoning concisely in English.
         Patient Info: {state.get('patient_meta')}
         Anomalies: {anomalies}
         """
-        response = llm.invoke(prompt)
-        return {"primary_insights": response.content}
+        response_content = _safe_gemini_invoke(prompt, api_key)
+        return {"primary_insights": response_content}
     except Exception as e:
-        return {"primary_insights": f"LLM Error: {str(e)}"}
+        error_msg = str(e)
+        # truncate massive raw error dumps (like 'extras': {'signature': ...})
+        if "extras" in error_msg:
+            error_msg = error_msg.split("extras")[0] + "..."
+        return {"primary_insights": f"LLM Error: {error_msg}"}
+
+def translator_node(state: AgentState) -> Dict:
+    print("[Agent] Translator: Translating primary insights into Japanese...")
+    insights = state.get("primary_insights", "")
+    
+    if "LLM Error" in insights or "[PoC Mode" in insights:
+        return {"primary_insights": insights + "\n\n---\n\n【日本語訳】\n" + insights}
+        
+    api_key = get_google_api_key()
+    if not api_key:
+        return {"primary_insights": insights}
+        
+    try:
+        prompt = f"""
+        Translate the following veterinary medical text into professional Japanese.
+        Keep the medical terms accurate.
+        
+        Text to translate:
+        {insights}
+        """
+        ja_translation = _safe_gemini_invoke(prompt, api_key)
+        combined_insights = f"{insights}\n\n---\n\n【日本語訳】\n{ja_translation}"
+        return {"primary_insights": combined_insights}
+    except Exception as e:
+        error_msg = str(e)
+        if "extras" in error_msg:
+            error_msg = error_msg.split("extras")[0] + "..."
+        return {"primary_insights": insights + f"\n\n---\n\n[Translation Error: {error_msg}]"}
 
 def guideline_validator_node(state: AgentState) -> Dict:
     print("[Agent] Guideline Validator: Searching standard guidelines...")
@@ -114,7 +205,8 @@ def guideline_validator_node(state: AgentState) -> Dict:
     
     validation_texts = []
     for query in queries:
-        guideline = mcp_guideline_search_mock(query)
+        guideline_query = {query: anomalies.get(query)} if isinstance(anomalies, dict) and query in anomalies else query
+        guideline = mcp_guideline_search_mock(guideline_query)
         validation_texts.append(f"[{query}] {guideline}")
         
     return {"guideline_validation": "\n".join(validation_texts)}

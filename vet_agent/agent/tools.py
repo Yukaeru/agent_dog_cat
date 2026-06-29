@@ -40,24 +40,107 @@ def bayesian_cross_check(metrics: Dict[str, float], patient_info: Dict) -> Dict[
         "Methodology": "Naive Bayesian Updating based on ALP/GGT Likelihood"
     }
 
-def mcp_guideline_search_mock(query: str) -> str:
+def mcp_guideline_search_mock(query):
     """
-    Mock MCP (Model Context Protocol) tool to retrieve standard veterinary guidelines.
+    Mock guideline search.
+
+    query can be:
+    - "ALT"
+    - {"ALT": "High (500.0 > 100)"}
+    - {"ALT": "Low (3.0 < 10)"}
     """
-    guidelines = {
-        "ALP": "ACVIM Consensus: Significant ALP elevation in senior dogs warrants ultrasound to rule out Gallbladder Mucocele.",
-        "ALT": "WSAVA Liver Guidelines: ALT > 2x upper limit indicates hepatocellular injury. Consider bile acids test.",
-        "BUN": "IRIS Guidelines: Elevated BUN and Creatinine indicates potential renal staging. Rehydrate and retest.",
-    }
-    
-    results = []
-    for key, text in guidelines.items():
-        if key.lower() in query.lower():
-            results.append(text)
-            
-    if not results:
-        return "No specific guidelines found for the given query."
-    return " | ".join(results)
+
+    if isinstance(query, dict):
+        query_text = " ".join(f"{k}: {v}" for k, v in query.items())
+    else:
+        query_text = str(query)
+
+    query_upper = query_text.upper()
+
+    def is_high():
+        return "HIGH" in query_upper or "高" in query_text or ">" in query_text
+
+    def is_low():
+        return "LOW" in query_upper or "低" in query_text or "<" in query_text or "BELOW" in query_upper
+
+    if "ALT" in query_upper:
+        if is_low():
+            return (
+                "[ALT] ALT is below reference range. Low ALT is usually less specific than high ALT; "
+                "interpret with clinical context, nutrition status, liver size/function, and other chemistry values."
+            )
+        if is_high():
+            return (
+                "[ALT] ALT > 2x upper limit indicates possible hepatocellular injury. "
+                "Consider bile acids test, bilirubin, ALP/GGT, medication history, and ultrasound."
+            )
+        return "[ALT] ALT abnormality detected. Interpret with the measured value and reference range."
+
+    if "AST" in query_upper:
+        if is_low():
+            return (
+                "[AST] AST is below reference range. Low AST is usually less clinically specific; "
+                "interpret with overall chemistry panel and clinical context."
+            )
+        if is_high():
+            return (
+                "[AST] AST elevation may reflect hepatocellular injury or muscle injury. "
+                "Interpret with ALT, CK, hemolysis status, and clinical signs."
+            )
+        return "[AST] AST abnormality detected. Interpret with the measured value and reference range."
+
+    if "BUN" in query_upper:
+        if is_low():
+            return (
+                "[BUN] Low BUN may be associated with reduced protein intake, liver dysfunction, or overhydration. "
+                "Interpret with albumin, liver function, and diet history."
+            )
+        if is_high():
+            return (
+                "[BUN] High BUN may suggest dehydration, renal insufficiency, gastrointestinal bleeding, "
+                "or high protein catabolism. Interpret with creatinine, urine specific gravity, and hydration status."
+            )
+        return "[BUN] BUN abnormality detected. Interpret with the measured value and reference range."
+
+    if "CREA" in query_upper or "CREATININE" in query_upper:
+        if is_high():
+            return (
+                "[Creatinine] High creatinine may suggest reduced GFR, dehydration, or renal disease. "
+                "Interpret with BUN, SDMA, urinalysis, and hydration status."
+            )
+        if is_low():
+            return (
+                "[Creatinine] Low creatinine may reflect low muscle mass or dilutional effects. "
+                "Interpret with body condition, hydration, and other renal markers."
+            )
+
+    if "ALP" in query_upper:
+        if is_high():
+            return (
+                "[ALP] ALP elevation may suggest cholestasis, steroid induction, endocrine disease, "
+                "or hepatobiliary disease. Interpret with GGT, bilirubin, ALT, and ultrasound."
+            )
+        if is_low():
+            return (
+                "[ALP] Low ALP is usually less clinically specific; interpret with clinical context "
+                "and the rest of the chemistry panel."
+            )
+
+    if "GGT" in query_upper:
+        if is_high():
+            return (
+                "[GGT] GGT elevation supports cholestasis or biliary disease when interpreted with ALP, "
+                "bilirubin, ALT, and ultrasound."
+            )
+        if is_low():
+            return (
+                "[GGT] Low GGT is usually less clinically specific; interpret with clinical context "
+                "and the rest of the chemistry panel."
+            )
+
+    return "[Guideline] No specific mock guideline found for this abnormality."
+
+
 
 def check_reference_ranges(metrics: Dict[str, float], species: str) -> tuple[bool, Dict[str, str]]:
     """
